@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>IPC — Inter-Process Communication</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f0c29;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    #ipc-root {
+      width: 100%;
+      min-height: 100vh;
+      background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+      position: relative;
+    }
+
+    /* ── Particles ── */
+    #particles {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .particle {
+      position: absolute;
+      border-radius: 50%;
+      animation: floatUp linear infinite;
+      pointer-events: none;
+    }
+    @keyframes floatUp {
+      0%   { transform: translateY(100vh) scale(0); opacity: 0; }
+      10%  { opacity: 1; }
+      90%  { opacity: 1; }
+      100% { transform: translateY(-120px) scale(1); opacity: 0; }
+    }
+
+    /* ── Hero ── */
+    .hero {
+      text-align: center;
+      padding: 56px 24px 0;
+      position: relative;
+      z-index: 10;
+    }
+    .main-title {
+      font-size: clamp(72px, 15vw, 120px);
+      font-weight: 800;
+      letter-spacing: -3px;
+      line-height: 1;
+      background: linear-gradient(90deg, #ff6b6b, #ffd93d, #6bcb77, #4d96ff, #c77dff, #ff6b6b);
+      background-size: 300% 100%;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: shimmer 4s linear infinite;
+    }
+    @keyframes shimmer {
+      0%   { background-position: 0% 50%; }
+      100% { background-position: 300% 50%; }
+    }
+    .subtitle {
+      font-size: clamp(13px, 2vw, 18px);
+      color: rgba(255,255,255,0.55);
+      margin-top: 10px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      font-weight: 400;
+    }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      padding: 36px 24px 0;
+      flex-wrap: wrap;
+      position: relative;
+      z-index: 10;
+    }
+    .tab {
+      padding: 9px 20px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.05);
+      color: rgba(255,255,255,0.6);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s;
+      font-family: inherit;
+      backdrop-filter: blur(8px);
+    }
+    .tab:hover {
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      border-color: rgba(255,255,255,0.4);
+    }
+    .tab[data-scene="race"].active   { background:#ff6b6b; border-color:#ff6b6b; color:#1a0000; }
+    .tab[data-scene="pipe"].active   { background:#4d96ff; border-color:#4d96ff; color:#00083a; }
+    .tab[data-scene="queue"].active  { background:#c77dff; border-color:#c77dff; color:#1a0030; }
+    .tab[data-scene="shared"].active { background:#6bcb77; border-color:#6bcb77; color:#001a05; }
+    .tab[data-scene="sem"].active    { background:#ffd93d; border-color:#ffd93d; color:#1a1000; }
+    .tab[data-scene="socket"].active { background:#00cec9; border-color:#00cec9; color:#001a1a; }
+    .tab[data-scene="summary"].active{ background:#ff9ff3; border-color:#ff9ff3; color:#1a001a; }
+
+    /* ── Scene wrapper ── */
+    .scene-wrapper {
+      padding: 28px 24px 60px;
+      position: relative;
+      z-index: 10;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .scene { display: none; animation: fadeIn 0.4s ease; }
+    .scene.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Scene card ── */
+    .scene-card {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px;
+      padding: 30px 32px 28px;
+      backdrop-filter: blur(16px);
+      position: relative;
+      overflow: hidden;
+    }
+    .scene-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      border-radius: 20px 20px 0 0;
+    }
+    .theme-red::before    { background: linear-gradient(90deg,#ff6b6b,#ee5a24); }
+    .theme-blue::before   { background: linear-gradient(90deg,#4d96ff,#74b9ff); }
+    .theme-purple::before { background: linear-gradient(90deg,#c77dff,#9b59b6); }
+    .theme-green::before  { background: linear-gradient(90deg,#6bcb77,#00b894); }
+    .theme-amber::before  { background: linear-gradient(90deg,#ffd93d,#e17055); }
+    .theme-teal::before   { background: linear-gradient(90deg,#00cec9,#74b9ff); }
+    .theme-all::before    {
+      background: linear-gradient(90deg,#ff6b6b,#ffd93d,#6bcb77,#4d96ff,#c77dff,#ff6b6b);
+      background-size: 200% 100%;
+      animation: shimmer 2s linear infinite;
+    }
+
+    .scene-title {
+      font-size: clamp(18px, 3vw, 24px);
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 8px;
+    }
+    .scene-desc {
+      font-size: 14px;
+      color: rgba(255,255,255,0.55);
+      margin-bottom: 24px;
+      line-height: 1.7;
+    }
+
+    /* ── Process boxes ── */
+    .proc-box {
+      padding: 14px 20px;
+      border-radius: 12px;
+      text-align: center;
+      min-width: 100px;
+      position: relative;
+      z-index: 2;
+      transition: transform 0.25s;
+      cursor: default;
+    }
+    .proc-box:hover { transform: translateY(-3px); }
+    .proc-box .icon  { font-size: 28px; display: block; margin-bottom: 4px; }
+    .proc-box .name  { font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }
+    .proc-box .role  { font-size: 10px; opacity: 0.7; margin-top: 2px; }
+
+    /* ── Process row ── */
+    .process-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      padding: 20px 0;
+      flex-wrap: wrap;
+      row-gap: 16px;
+    }
+
+    /* ── Connector / pipe ── */
+    .connector {
+      flex: 1;
+      max-width: 200px;
+      min-width: 60px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 0 8px;
+      position: relative;
+    }
+    .connector-label {
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    .connector-line {
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      position: relative;
+      overflow: hidden;
+    }
+    .connector-sub {
+      font-size: 10px;
+      color: rgba(255,255,255,0.35);
+      margin-top: 4px;
+      text-align: center;
+    }
+
+    /* Animated flow dots */
+    .flow-dot {
+      position: absolute;
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      top: 50%; transform: translateY(-50%);
+      animation: flowRight 1.4s linear infinite;
+    }
+    .flow-dot.d2 { animation-delay: 0.5s; }
+    .flow-dot.d3 { animation-delay: 1s; }
+    .flow-dot.slow { animation-duration: 2.2s; }
+    @keyframes flowRight {
+      0%   { left: -10px; opacity: 0; }
+      10%  { opacity: 1; }
+      90%  { opacity: 1; }
+      100% { left: 100%; opacity: 0; }
+    }
+
+    /* ── Info row chips ── */
+    .info-row {
+      display: flex;
+      gap: 12px;
+      margin-top: 20px;
+      flex-wrap: wrap;
+    }
+    .info-chip {
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 400;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.8);
+      flex: 1;
+      min-width: 140px;
+      line-height: 1.5;
+    }
+    .info-chip .chip-title {
+      font-size: 10px;
+      font-weight: 700;
+      opacity: 0.55;
+      margin-bottom: 3px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+    }
+
+    /* ── Race Condition chaos box ── */
+    .chaos-box {
+      border: 2px solid rgba(255,80,80,0.45);
+      border-radius: 14px;
+      padding: 16px;
+      text-align: center;
+      background: rgba(255,50,50,0.08);
+      animation: shake 0.28s ease infinite alternate;
+    }
+    @keyframes shake {
+      from { transform: translateX(-3px) rotate(-0.5deg); }
+      to   { transform: translateX(3px)  rotate(0.5deg); }
+    }
+
+    /* ── Queue items ── */
+    .queue-item {
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      animation: queuePop 0.4s ease;
+    }
+    @keyframes queuePop {
+      from { transform: scale(0.8); opacity: 0; }
+      to   { transform: scale(1); opacity: 1; }
+    }
+
+    /* ── Semaphore lights ── */
+    .semaphore {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: rgba(0,0,0,0.3);
+      border: 2px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: 16px 20px;
+      gap: 10px;
+    }
+    .sem-light {
+      width: 44px; height: 44px;
+      border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.1);
+      transition: all 0.4s;
+    }
+    .sem-light.on-red   { background: #ff4444; box-shadow: 0 0 24px #ff4444; }
+    .sem-light.on-green { background: #44ff88; box-shadow: 0 0 24px #44ff88; }
+    .sem-light.off      { background: rgba(255,255,255,0.08); }
+    .sem-label { font-size: 10px; color: rgba(255,255,255,0.4); }
+
+    /* Semaphore toggle button */
+    .sem-toggle-btn {
+      padding: 11px 26px;
+      border-radius: 999px;
+      border: none;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.25s;
+      margin-top: 14px;
+      letter-spacing: 0.3px;
+    }
+    .sem-toggle-btn:hover { transform: translateY(-2px); opacity: 0.9; }
+
+    /* ── Socket line ── */
+    .socket-line {
+      height: 5px;
+      background: linear-gradient(90deg, transparent, #4d96ff, #00cec9, transparent);
+      background-size: 200% 100%;
+      animation: socketFlow 1.5s linear infinite;
+      border-radius: 3px;
+      width: 100%;
+    }
+    @keyframes socketFlow {
+      0%   { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    /* ── Shared memory block ── */
+    .shared-block {
+      border: 2px dashed rgba(255,255,255,0.25);
+      border-radius: 14px;
+      padding: 18px 24px;
+      text-align: center;
+      position: relative;
+      background: rgba(107,203,119,0.05);
+    }
+    .shared-block .label {
+      position: absolute;
+      top: -12px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 0 12px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      background: #1a1a2e;
+    }
+
+    /* ── Summary map ── */
+    .summary-flow {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+    }
+    .flow-step-label {
+      font-size: 12px;
+      color: rgba(255,255,255,0.45);
+      margin: 8px 0 0;
+    }
+    .flow-arrow-v {
+      width: 2px;
+      height: 22px;
+      background: rgba(255,255,255,0.15);
+      margin: 2px auto;
+    }
+    .concept-grid {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin: 8px 0;
+    }
+    .concept-card {
+      padding: 12px 16px;
+      border-radius: 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.25s, box-shadow 0.25s;
+      min-width: 90px;
+    }
+    .concept-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .concept-card .icon { font-size: 20px; display: block; margin-bottom: 4px; }
+    .concept-card .name { font-size: 10px; font-weight: 700; }
+    .concept-card .sub  { font-size: 9px;  opacity: 0.65; margin-top: 2px; }
+
+    .success-box {
+      font-size: 14px;
+      font-weight: 700;
+      color: #6bcb77;
+      padding: 14px 28px;
+      background: rgba(107,203,119,0.1);
+      border: 1.5px solid rgba(107,203,119,0.35);
+      border-radius: 14px;
+      margin-top: 4px;
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 600px) {
+      .scene-card { padding: 20px 16px; }
+      .process-row { flex-direction: column; gap: 16px; }
+      .connector { max-width: 100%; width: 60%; height: auto; flex-direction: row; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="ipc-root">
+
+  <!-- Floating particles -->
+  <div id="particles"></div>
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="main-title">IPC</div>
+    <div class="subtitle">Inter-Process Communication &nbsp;·&nbsp; Instagram Story</div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-scene="race">💥 Race Condition</button>
+    <button class="tab" data-scene="pipe">🛣️ Pipe</button>
+    <button class="tab" data-scene="queue">📬 Message Queue</button>
+    <button class="tab" data-scene="shared">📦 Shared Memory</button>
+    <button class="tab" data-scene="sem">🚦 Semaphore</button>
+    <button class="tab" data-scene="socket">🌐 Socket</button>
+    <button class="tab" data-scene="summary">🗺️ Summary</button>
+  </div>
+
+  <!-- Scenes -->
+  <div class="scene-wrapper">
+
+    <!-- ══════════════════════════════════════
+         SCENE 1: RACE CONDITION
+    ══════════════════════════════════════ -->
+    <div class="scene active" id="scene-race">
+      <div class="scene-card theme-red">
+        <div class="scene-title">💥 The Fight — Race Condition</div>
+        <div class="scene-desc">
+          You press camera inside Instagram. Three separate processes race to grab the same raw image data simultaneously — absolute chaos ensues!
+        </div>
+
+        <div style="display:flex;gap:16px;justify-content:center;align-items:center;padding:20px 0;flex-wrap:wrap;">
+          <div class="proc-box" style="background:rgba(255,107,107,0.15);border:1.5px solid rgba(255,107,107,0.4);">
+            <span class="icon">📷</span>
+            <div class="name" style="color:#ff6b6b;">Camera App</div>
+            <div class="role" style="color:rgba(255,107,107,0.7);">"IT'S MINE!"</div>
+          </div>
+
+          <div class="chaos-box" style="min-width:150px;">
+            <div style="font-size:26px;margin-bottom:6px;">⚡</div>
+            <div style="font-size:13px;font-weight:800;color:#ff6b6b;">RACE CONDITION</div>
+            <div style="font-size:11px;margin-top:6px;color:rgba(255,255,255,0.6);">3 processes fight<br>for the same resource</div>
+          </div>
+
+          <div class="proc-box" style="background:rgba(255,107,107,0.15);border:1.5px solid rgba(255,107,107,0.4);">
+            <span class="icon">📸</span>
+            <div class="name" style="color:#ff6b6b;">Instagram</div>
+            <div class="role" style="color:rgba(255,107,107,0.7);">"IT'S MINE!"</div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:center;margin-bottom:8px;">
+          <div class="proc-box" style="background:rgba(255,107,107,0.15);border:1.5px solid rgba(255,107,107,0.4);">
+            <span class="icon">🖼️</span>
+            <div class="name" style="color:#ff6b6b;">Gallery App</div>
+            <div class="role" style="color:rgba(255,107,107,0.7);">"IT'S MINE!"</div>
+          </div>
+        </div>
+
+        <div class="info-row">
+          <div class="info-chip">
+            <div class="chip-title">Result</div>
+            Photo gets corrupted, app crashes, or you see a black screen
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Why It Happens</div>
+            No rules for who accesses the camera sensor resource first
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">The Fix</div>
+            IPC mechanisms — Pipe, Queue, Shared Memory, Semaphore
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         SCENE 2: PIPE
+    ══════════════════════════════════════ -->
+    <div class="scene" id="scene-pipe">
+      <div class="scene-card theme-blue">
+        <div class="scene-title">🛣️ Pipe — Live Preview Stream</div>
+        <div class="scene-desc">
+          Before you click, you see a live camera preview. A Pipe streams raw video frames one-way from Camera → Instagram in real time — like a conveyor belt.
+        </div>
+
+        <div class="process-row">
+          <div class="proc-box" style="background:rgba(77,150,255,0.15);border:1.5px solid rgba(77,150,255,0.4);">
+            <span class="icon">📷</span>
+            <div class="name" style="color:#4d96ff;">Camera</div>
+            <div class="role" style="color:rgba(77,150,255,0.7);">Producer</div>
+          </div>
+
+          <div class="connector">
+            <div class="connector-label" style="color:#4d96ff;">PIPE — One-Way Street</div>
+            <div class="connector-line" style="background:rgba(77,150,255,0.12);border:1px solid rgba(77,150,255,0.3);">
+              <div class="flow-dot"    style="background:#4d96ff;"></div>
+              <div class="flow-dot d2" style="background:#74b9ff;"></div>
+              <div class="flow-dot d3" style="background:#4d96ff;"></div>
+            </div>
+            <div class="connector-sub">frame1 → frame2 → frame3</div>
+          </div>
+
+          <div class="proc-box" style="background:rgba(77,150,255,0.15);border:1.5px solid rgba(77,150,255,0.4);">
+            <span class="icon">📸</span>
+            <div class="name" style="color:#4d96ff;">Instagram</div>
+            <div class="role" style="color:rgba(77,150,255,0.7);">Consumer</div>
+          </div>
+        </div>
+
+        <div class="info-row">
+          <div class="info-chip">
+            <div class="chip-title">Analogy</div>
+            Conveyor belt — Camera loads frames, Instagram picks them up continuously
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Direction</div>
+            One-way only — no confusion, no collisions possible
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Real Life</div>
+            The smooth live preview you see = pipe streaming frames to the screen
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         SCENE 3: MESSAGE QUEUE
+    ══════════════════════════════════════ -->
+    <div class="scene" id="scene-queue">
+      <div class="scene-card theme-purple">
+        <div class="scene-title">📬 Message Queue — Filter Commands</div>
+        <div class="scene-desc">
+          You swipe to apply a filter. Instagram can't interrupt the busy Camera directly — so it drops messages into a queue. Camera reads them when it's free.
+        </div>
+
+        <div style="display:flex;align-items:flex-start;justify-content:center;gap:20px;padding:20px 0;flex-wrap:wrap;">
+          <!-- Instagram sender -->
+          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+            <div class="proc-box" style="background:rgba(199,125,255,0.15);border:1.5px solid rgba(199,125,255,0.4);">
+              <span class="icon">📸</span>
+              <div class="name" style="color:#c77dff;">Instagram</div>
+              <div class="role" style="color:rgba(199,125,255,0.7);">Sender</div>
+            </div>
+            <div style="color:rgba(255,255,255,0.35);font-size:12px;">drops messages ↓</div>
+          </div>
+
+          <!-- Queue -->
+          <div style="flex:1;min-width:180px;display:flex;flex-direction:column;align-items:center;">
+            <div style="font-size:11px;font-weight:800;color:#c77dff;letter-spacing:1px;text-transform:uppercase;margin-bottom:10px;">Message Queue</div>
+            <div style="border:1.5px solid rgba(199,125,255,0.35);border-radius:14px;padding:14px;width:100%;background:rgba(199,125,255,0.05);">
+              <div style="display:flex;flex-direction:column;gap:7px;">
+                <div class="queue-item" style="background:rgba(199,125,255,0.22);color:#c77dff;">📨 Apply Clarendon filter</div>
+                <div class="queue-item" style="background:rgba(199,125,255,0.15);color:#b06adf;animation-delay:0.15s;">📨 Increase Brightness +20</div>
+                <div class="queue-item" style="background:rgba(199,125,255,0.10);color:#9b59b6;animation-delay:0.3s;">📨 Add Background Blur</div>
+              </div>
+            </div>
+            <div style="color:rgba(255,255,255,0.35);font-size:12px;margin-top:8px;">↓ reads when free</div>
+          </div>
+
+          <!-- Camera receiver -->
+          <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;">
+            <div class="proc-box" style="background:rgba(199,125,255,0.15);border:1.5px solid rgba(199,125,255,0.4);">
+              <span class="icon">📷</span>
+              <div class="name" style="color:#c77dff;">Camera</div>
+              <div class="role" style="color:rgba(199,125,255,0.7);">Receiver</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="info-row">
+          <div class="info-chip">
+            <div class="chip-title">Analogy</div>
+            WhatsApp chat — send anytime, read when free, neither side waits
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Real Life</div>
+            Rapid filter-switching delay = the message queue being processed
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         SCENE 4: SHARED MEMORY
+    ══════════════════════════════════════ -->
+    <div class="scene" id="scene-shared">
+      <div class="scene-card theme-green">
+        <div class="scene-title">📦 Shared Memory — Raw Image Buffer</div>
+        <div class="scene-desc">
+          You click 📸. Camera writes the 12 MB image ONCE into a shared memory block. Both Instagram and Gallery read directly from it — no wasteful copying!
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:center;gap:16px;padding:24px 0;flex-wrap:wrap;">
+          <div class="proc-box" style="background:rgba(107,203,119,0.15);border:1.5px solid rgba(107,203,119,0.4);">
+            <span class="icon">📷</span>
+            <div class="name" style="color:#6bcb77;">Camera</div>
+            <div class="role" style="color:rgba(107,203,119,0.7);">writes once</div>
+          </div>
+
+          <div style="font-size:22px;color:rgba(107,203,119,0.5);">→</div>
+
+          <div class="shared-block" style="min-width:160px;">
+            <div class="label" style="color:#6bcb77;">Shared Memory</div>
+            <div style="font-size:30px;margin:10px 0 6px;">🖼️</div>
+            <div style="font-size:13px;font-weight:700;color:#6bcb77;">12 MB Raw Image</div>
+            <div style="font-size:10px;color:rgba(255,255,255,0.35);margin-top:4px;">written once · read many</div>
+          </div>
+
+          <div style="font-size:22px;color:rgba(107,203,119,0.5);">→</div>
+
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="proc-box" style="background:rgba(107,203,119,0.15);border:1.5px solid rgba(107,203,119,0.4);">
+              <span class="icon">📸</span>
+              <div class="name" style="color:#6bcb77;">Instagram</div>
+              <div class="role" style="color:rgba(107,203,119,0.7);">reads</div>
+            </div>
+            <div class="proc-box" style="background:rgba(107,203,119,0.15);border:1.5px solid rgba(107,203,119,0.4);">
+              <span class="icon">🖼️</span>
+              <div class="name" style="color:#6bcb77;">Gallery</div>
+              <div class="role" style="color:rgba(107,203,119,0.7);">reads</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;justify-content:center;margin-bottom:16px;flex-wrap:wrap;">
+          <div style="padding:8px 16px;border-radius:8px;background:rgba(255,80,80,0.12);border:1px solid rgba(255,80,80,0.3);font-size:12px;color:rgba(255,150,150,0.9);">
+            ❌ BAD: 12MB × 2 copies = 24 MB wasted
+          </div>
+          <div style="padding:8px 16px;border-radius:8px;background:rgba(107,203,119,0.12);border:1px solid rgba(107,203,119,0.35);font-size:12px;color:rgba(107,203,119,0.9);">
+            ✅ GOOD: 12MB written once — fastest IPC ⚡
+          </div>
+        </div>
+
+        <div class="info-row">
+          <div class="info-chip">
+            <div class="chip-title">Analogy</div>
+            Google Doc — write once, everyone reads directly, no copies needed
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Why It's Fast</div>
+            No data copying between processes — direct memory access
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         SCENE 5: SEMAPHORE
+    ══════════════════════════════════════ -->
+    <div class="scene" id="scene-sem">
+      <div class="scene-card theme-amber">
+        <div class="scene-title">🚦 Semaphore — Traffic Control</div>
+        <div class="scene-desc">
+          What if Instagram tries to read the shared memory while Camera is still writing? Semaphore acts as a traffic light — click the button to simulate!
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:center;gap:24px;padding:20px 0;flex-wrap:wrap;">
+          <!-- Camera -->
+          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+            <div class="proc-box" style="background:rgba(255,217,61,0.15);border:1.5px solid rgba(255,217,61,0.4);">
+              <span class="icon">📷</span>
+              <div class="name" style="color:#ffd93d;">Camera</div>
+              <div class="role" id="cam-role" style="color:rgba(255,217,61,0.7);">writing pixels…</div>
+            </div>
+          </div>
+
+          <!-- Semaphore + button -->
+          <div style="display:flex;flex-direction:column;align-items:center;gap:12px;">
+            <div class="semaphore">
+              <div class="sem-light on-red"  id="sem-red"></div>
+              <div class="sem-label">🔴 WAIT</div>
+              <div class="sem-light off"      id="sem-green"></div>
+              <div class="sem-label">🟢 GO</div>
+            </div>
+            <button class="sem-toggle-btn" id="sem-btn"
+                    onclick="toggleSemaphore()"
+                    style="background:#ffd93d;color:#1a1000;">
+              Camera done ✓
+            </button>
+          </div>
+
+          <!-- Instagram + Gallery -->
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="proc-box" style="background:rgba(255,217,61,0.15);border:1.5px solid rgba(255,217,61,0.4);">
+              <span class="icon">📸</span>
+              <div class="name" style="color:#ffd93d;">Instagram</div>
+              <div class="role" id="ig-role" style="color:rgba(255,217,61,0.7);">⏸ waiting…</div>
+            </div>
+            <div class="proc-box" style="background:rgba(255,217,61,0.15);border:1.5px solid rgba(255,217,61,0.4);">
+              <span class="icon">🖼️</span>
+              <div class="name" style="color:#ffd93d;">Gallery</div>
+              <div class="role" id="gal-role" style="color:rgba(255,217,61,0.7);">⏸ waiting…</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="info-row">
+          <div class="info-chip">
+            <div class="chip-title">P — Wait Operation</div>
+            "Is anyone using it? If yes, I wait outside 🚪"
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">V — Signal Operation</div>
+            "I'm done! Next person can come in ✅"
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Real Life</div>
+            Loading spinner after clicking photo = Instagram waiting for semaphore signal
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         SCENE 6: SOCKET
+    ══════════════════════════════════════ -->
+    <div class="scene" id="scene-socket">
+      <div class="scene-card theme-teal">
+        <div class="scene-title">🌐 Socket — Upload to Server</div>
+        <div class="scene-desc">
+          You hit Post! Your photo travels from your phone to Instagram's servers thousands of miles away via a Socket — a bidirectional communication tunnel over the internet.
+        </div>
+
+        <div class="process-row">
+          <div class="proc-box" style="background:rgba(0,206,201,0.15);border:1.5px solid rgba(0,206,201,0.4);">
+            <span class="icon">📱</span>
+            <div class="name" style="color:#00cec9;">Your Phone</div>
+            <div class="role" style="color:rgba(0,206,201,0.7);">Instagram App</div>
+          </div>
+
+          <div class="connector" style="max-width:240px;flex:1;">
+            <div class="connector-label" style="color:#00cec9;">🌐 Socket Tunnel</div>
+            <div class="socket-line"></div>
+            <div class="connector-sub">image data + caption + filters</div>
+            <div id="handshake-steps" style="font-size:11px;color:rgba(0,206,201,0.8);text-align:center;margin-top:6px;min-height:16px;font-weight:600;"></div>
+          </div>
+
+          <div class="proc-box" style="background:rgba(0,206,201,0.15);border:1.5px solid rgba(0,206,201,0.4);">
+            <span class="icon">🌍</span>
+            <div class="name" style="color:#00cec9;">Instagram</div>
+            <div class="role" style="color:rgba(0,206,201,0.7);">Server</div>
+          </div>
+        </div>
+
+        <div class="info-row">
+          <div class="info-chip">
+            <div class="chip-title">Analogy</div>
+            Phone call between two processes, even across different continents
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Handshake Steps</div>
+            Connect → Hello → Data flows → Ack → Connection closes 👋
+          </div>
+          <div class="info-chip">
+            <div class="chip-title">Works Across</div>
+            Different machines, different countries, via the internet
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         SCENE 7: SUMMARY
+    ══════════════════════════════════════ -->
+    <div class="scene" id="scene-summary">
+      <div class="scene-card theme-all">
+        <div class="scene-title">🗺️ Full IPC Story Map</div>
+        <div class="scene-desc">
+          Every time you use Instagram Camera, all 5 IPC mechanisms work together seamlessly. Click any concept to explore it!
+        </div>
+
+        <div class="summary-flow">
+          <div class="flow-step-label">👆 You tap Instagram Camera</div>
+          <div class="flow-arrow-v"></div>
+
+          <div class="concept-grid">
+            <div class="concept-card" style="background:rgba(255,107,107,0.15);border:1.5px solid rgba(255,107,107,0.4);" onclick="switchScene('race')">
+              <span class="icon">💥</span>
+              <div class="name" style="color:#ff6b6b;">Race Condition</div>
+              <div class="sub"  style="color:rgba(255,107,107,0.6);">the problem</div>
+            </div>
+            <div class="concept-card" style="background:rgba(77,150,255,0.15);border:1.5px solid rgba(77,150,255,0.4);" onclick="switchScene('pipe')">
+              <span class="icon">🛣️</span>
+              <div class="name" style="color:#4d96ff;">Pipe</div>
+              <div class="sub"  style="color:rgba(77,150,255,0.6);">live preview</div>
+            </div>
+            <div class="concept-card" style="background:rgba(199,125,255,0.15);border:1.5px solid rgba(199,125,255,0.4);" onclick="switchScene('queue')">
+              <span class="icon">📬</span>
+              <div class="name" style="color:#c77dff;">Msg Queue</div>
+              <div class="sub"  style="color:rgba(199,125,255,0.6);">filter commands</div>
+            </div>
+            <div class="concept-card" style="background:rgba(107,203,119,0.15);border:1.5px solid rgba(107,203,119,0.4);" onclick="switchScene('shared')">
+              <span class="icon">📦</span>
+              <div class="name" style="color:#6bcb77;">Shared Mem</div>
+              <div class="sub"  style="color:rgba(107,203,119,0.6);">raw image buffer</div>
+            </div>
+            <div class="concept-card" style="background:rgba(255,217,61,0.15);border:1.5px solid rgba(255,217,61,0.4);" onclick="switchScene('sem')">
+              <span class="icon">🚦</span>
+              <div class="name" style="color:#ffd93d;">Semaphore</div>
+              <div class="sub"  style="color:rgba(255,217,61,0.6);">access control</div>
+            </div>
+            <div class="concept-card" style="background:rgba(0,206,201,0.15);border:1.5px solid rgba(0,206,201,0.4);" onclick="switchScene('socket')">
+              <span class="icon">🌐</span>
+              <div class="name" style="color:#00cec9;">Socket</div>
+              <div class="sub"  style="color:rgba(0,206,201,0.6);">upload to server</div>
+            </div>
+          </div>
+
+          <div class="flow-arrow-v"></div>
+          <div class="success-box">✅ Photo Posted Successfully! 🎉</div>
+          <div style="font-size:12px;color:rgba(255,255,255,0.35);margin-top:12px;text-align:center;">
+            Click any concept card above to explore it in detail
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /scene-wrapper -->
+</div><!-- /ipc-root -->
+
+<script>
+(function () {
+
+  /* ── Floating particles ── */
+  const pContainer = document.getElementById('particles');
+  const colors = ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#c77dff','#00cec9','#ff9ff3'];
+  for (let i = 0; i < 28; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    const size = Math.random() * 5 + 2;
+    Object.assign(p.style, {
+      width:  size + 'px',
+      height: size + 'px',
+      left:   Math.random() * 100 + '%',
+      background: colors[Math.floor(Math.random() * colors.length)],
+      opacity: (Math.random() * 0.45 + 0.15).toFixed(2),
+      animationDuration:  (Math.random() * 12 + 8) + 's',
+      animationDelay:     (Math.random() * -14)    + 's',
+    });
+    pContainer.appendChild(p);
+  }
+
+  /* ── Tab / scene switching ── */
+  window.switchScene = function (name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.scene').forEach(s => s.classList.remove('active'));
+    const tab   = document.querySelector(`.tab[data-scene="${name}"]`);
+    const scene = document.getElementById(`scene-${name}`);
+    if (tab)   tab.classList.add('active');
+    if (scene) scene.classList.add('active');
+  };
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => switchScene(tab.dataset.scene));
+  });
+
+  /* ── Semaphore toggle ── */
+  let semState = 'writing';
+  window.toggleSemaphore = function () {
+    const red      = document.getElementById('sem-red');
+    const green    = document.getElementById('sem-green');
+    const btn      = document.getElementById('sem-btn');
+    const camRole  = document.getElementById('cam-role');
+    const igRole   = document.getElementById('ig-role');
+    const galRole  = document.getElementById('gal-role');
+
+    if (semState === 'writing') {
+      red.className        = 'sem-light off';
+      green.className      = 'sem-light on-green';
+      camRole.textContent  = '✅ done writing';
+      igRole.textContent   = '📖 reading!';
+      galRole.textContent  = '📖 reading!';
+      btn.textContent      = 'Reset 🔄';
+      btn.style.background = '#00cec9';
+      btn.style.color      = '#001a1a';
+      semState = 'done';
+    } else {
+      red.className        = 'sem-light on-red';
+      green.className      = 'sem-light off';
+      camRole.textContent  = 'writing pixels…';
+      igRole.textContent   = '⏸ waiting…';
+      galRole.textContent  = '⏸ waiting…';
+      btn.textContent      = 'Camera done ✓';
+      btn.style.background = '#ffd93d';
+      btn.style.color      = '#1a1000';
+      semState = 'writing';
+    }
+  };
+
+  /* ── Socket handshake animation ── */
+  const handshakeSteps = [
+    '1️⃣ "Hello Server!" (Connection request)',
+    '2️⃣ "Hello! I\'m ready" (Handshake)',
+    '3️⃣ Photo data flowing through socket…',
+    '4️⃣ "Got it! Posted!" (Acknowledgement)',
+    '5️⃣ Connection closes 👋',
+  ];
+  let stepIdx = 0;
+  function animateSocket () {
+    const el = document.getElementById('handshake-steps');
+    if (el) {
+      el.textContent = handshakeSteps[stepIdx % handshakeSteps.length];
+      stepIdx++;
+    }
+  }
+  animateSocket();
+  setInterval(animateSocket, 2000);
+
+})();
+</script>
+
+</body>
+</html>
